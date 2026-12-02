@@ -47,12 +47,32 @@ creator-studio-suite/
 
 ## 快速开始
 
-### 环境要求
-- **Python**: `3.10+`（运行 `apps/copy-workbench`）
-- **Node.js**: `24.14+`（运行 `apps/qwen-image-studio`）
+### 方式一：交给 Agent 安装
+
+把下面整段发给能运行本机终端的 Agent。如果项目还没下载，把仓库地址一起发给它。
+
+```text
+请在 Windows 上实际安装并启动 Creator Studio Suite，不要只返回操作说明。
+
+1. 找到包含 start-all.ps1 和 apps/ 的仓库根目录。如果本机没有源码，就从我提供的仓库地址克隆。没有地址时再问我。
+2. 检查 Python 3.10+、Node.js 24.14+ 和 npm。缺少软件或版本不符时，通过系统可用的包管理器安装所需版本，再确认当前终端能用到正确版本。
+3. 在 apps/copy-workbench 下，用符合版本要求的 Python 执行 python -m venv .venv（已有符合要求的 .venv 就复用），再执行 .\.venv\Scripts\python.exe -m pip install -r requirements.txt。仅当 .env 不存在时，将 .env.example 复制为 .env。
+4. 在 apps/qwen-image-studio 下执行 npm ci，成功后执行 npm run build。
+5. 回到仓库根目录，把 apps\copy-workbench\.venv\Scripts 的绝对路径加到当前 PowerShell 的 PATH 开头，再在同一个终端运行 .\start-all.ps1 start -NoBrowser。如果目标端口被其他应用占用，不要停止它，告诉我冲突情况。
+6. 等待两个服务启动，确认 http://127.0.0.1:8765 和 http://127.0.0.1:3788 都返回对应的工作台首页。告诉我访问地址、验证结果，以及是否有哪一步未完成。
+
+这次只验证两个工作台能启动。FFmpeg、ComfyUI、模型和 API 密钥留待按需配置，不调用云端生成服务，也不要输出已有的密钥。
+```
+
+### 方式二：手动安装
+
+#### 环境要求
+
+- **Python** `3.10+`（运行 `apps/copy-workbench`）
+- **Node.js** `24.14+`（运行 `apps/qwen-image-studio`）
 - **FFmpeg**（可选，用于爆款视频拆解与音视频处理）
 
-### 第一步：安装依赖与配置环境变量
+#### 第一步：安装依赖与配置环境变量
 
 ```powershell
 # 1. 配置文案工作台
@@ -67,7 +87,7 @@ npm ci
 npm run build
 ```
 
-### 第二步：一键双开启动
+#### 第二步：一键双开启动
 
 在仓库根目录双击 `start-all.bat`，或使用 PowerShell 管理：
 
