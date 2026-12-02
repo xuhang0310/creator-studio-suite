@@ -1,0 +1,59 @@
+# Environment & secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.local.json
+cookies.txt
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+
+# Node / Vite
+node_modules/
+dist/
+.vite/
+
+# Local runtime data, databases, benchmarks & personal assets
+.data/
+.run/
+.claude/
+output/
+deliverables/
+apps/copy-workbench/data/
+apps/copy-workbench/kb/
+apps/copy-workbench/workspace/
+apps/copy-workbench/assets/
+apps/copy-workbench/tts_demo/
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+
+# Large media & model weights
+*.mp4
+*.mov
+*.mkv
+*.wav
+*.mp3
+*.flac
+*.safetensors
+*.gguf
+*.ckpt
+*.pt
+*.pth
+*.bin
+
+# OS / IDE / Logs
+.DS_Store
+Thumbs.db
+*.log
+*.pid
+.vscode/
+.idea/

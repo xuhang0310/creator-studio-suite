@@ -1,0 +1,546 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>创作工作台 · Creator Studio</title>
+  <link rel="stylesheet" href="/static/styles.css?v=20261202" />
+</head>
+<body>
+  <!-- Clean Sticky Top Bar -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand" onclick="switchView('works')">
+        <span class="brand-dot"></span>
+        <span>创作工作台</span>
+      </div>
+
+      <nav class="topnav">
+        <button class="nav-tab active" data-view="works">作品库</button>
+        <button class="nav-tab" data-view="remix">对标复刻</button>
+        <button class="nav-tab" data-view="studio">创作台</button>
+        <button class="nav-tab" data-view="metrics">播放量</button>
+        <button class="nav-tab" data-view="playbook">方法论</button>
+        <a class="nav-tab" href="/colab" target="_blank" rel="noopener" style="text-decoration:none;">Colab 算力</a>
+        <a class="nav-tab" id="link-qwen-studio" href="http://127.0.0.1:3788" target="_blank" rel="noopener" title="打开 Qwen Image 图像与画布工作室" style="text-decoration:none; color:#ff6b2c; font-weight:600;">图像工作台 ↗</a>
+      </nav>
+
+      <div class="topbar-actions">
+        <button class="ref-pill" id="top-ref-pill" onclick="switchView('studio')">
+          参考篮 <strong id="top-ref-count">0</strong>
+        </button>
+        <button class="btn btn-ghost btn-sm" id="btn-scan" onclick="triggerScan()">同步目录</button>
+        <button class="btn btn-primary btn-sm" onclick="switchView('studio')">+ 新建</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+
+    <!-- VIEW 1: Works Library & Clean Overview -->
+    <section id="view-works" class="view-section active">
+      <div class="metrics-strip">
+        <div class="metrics-strip-items" id="summary-strip"></div>
+        <button class="btn btn-sm" onclick="switchView('metrics')">录入播放量 →</button>
+      </div>
+
+      <div class="filter-bar">
+        <div class="filter-left">
+          <input type="text" id="kb-search" class="search-box" placeholder="搜索标题、台词、画风、复盘..." oninput="renderWorks()" />
+          <div class="seg-group" id="status-seg">
+            <button class="seg-btn active" data-status="published" onclick="setStatusFilter('published')">已发布 <span id="cnt-pub"></span></button>
+            <button class="seg-btn" data-status="draft" onclick="setStatusFilter('draft')">未发布 <span id="cnt-draft"></span></button>
+            <button class="seg-btn" data-status="" onclick="setStatusFilter('')">全部 <span id="cnt-all"></span></button>
+          </div>
+          <div class="seg-group" id="plat-seg">
+            <button class="seg-btn active" data-plat="" onclick="setPlatformFilter('')">全平台</button>
+            <button class="seg-btn" data-plat="shipinhao" onclick="setPlatformFilter('shipinhao')">视频号</button>
+            <button class="seg-btn" data-plat="gongzhonghao" onclick="setPlatformFilter('gongzhonghao')">公众号</button>
+          </div>
+        </div>
+        <div style="display:flex; gap:8px; align-items:center;">
+          <select id="kb-sort" class="select" onchange="renderWorks()">
+            <option value="date">按最新排序</option>
+            <option value="views">视频号播放最高</option>
+            <option value="reads">公众号阅读最高</option>
+            <option value="leads">666 线索最多</option>
+            <option value="starred">星标优先</option>
+          </select>
+          <button class="btn btn-sm" id="btn-works-batch" onclick="toggleWorksBatchMode()">批量管理</button>
+        </div>
+      </div>
+
+      <div class="batch-bar" id="works-batch-bar" style="display:none;">
+        <div class="batch-bar-info">
+          已选 <strong id="works-batch-count">0</strong> 个作品（点击卡片勾选/取消）
+        </div>
+        <div class="batch-bar-actions">
+          <button class="btn btn-sm" onclick="selectAllVisibleWorks()">全选当前</button>
+          <button class="btn btn-sm btn-ghost" onclick="clearSelectedWorks()">取消全选</button>
+          <button class="btn btn-sm btn-danger" id="btn-works-batch-del" onclick="openBatchDeleteProjectsModal()" disabled>批量删除</button>
+          <button class="btn btn-sm btn-ghost" onclick="toggleWorksBatchMode(false)">完成</button>
+        </div>
+      </div>
+
+      <div class="works-grid" id="works-grid"></div>
+    </section>
+
+    <!-- VIEW 1.5: Benchmark Deconstruct & Rapid Remix -->
+    <section id="view-remix" class="view-section">
+      <div class="intake-bar" id="remix-intake-bar">
+        <textarea id="remix-url-input" class="input" rows="1" style="flex:1; min-width:240px; resize:vertical; min-height:38px;" placeholder="粘贴一条或多条抖音分享口令/链接（多条换行分隔）..."></textarea>
+        <select id="remix-intake-category" class="select" title="导入到哪个分组">
+          <option value="creative">分组：创意</option>
+          <option value="product">分组：产品设计</option>
+        </select>
+        <button class="btn btn-primary" id="btn-remix-url" onclick="submitBenchUrl()">拉取并拆解</button>
+        <label class="intake-upload" title="支持一次多选或拖入多个本地 MP4 批量拆解">
+          <span>+ 拖入本地 MP4（可多选）</span>
+          <input type="file" id="remix-file-input" accept="video/*" multiple style="display:none;" onchange="submitBenchFiles(this.files)" />
+        </label>
+      </div>
+
+      <!-- Live Multi-Task Queue Card -->
+      <div class="progress-card" id="remix-queue-card" style="display:none;">
+        <div class="progress-top" style="margin-bottom:10px;">
+          <div class="progress-title-wrap">
+            <span id="rq-summary">拆解队列</span>
+          </div>
+          <button class="btn btn-ghost btn-sm" onclick="clearFinishedBenchJobs()">清空已完成</button>
+        </div>
+        <div class="queue-list" id="remix-queue-list"></div>
+      </div>
+
+      <!-- Feishu Cloud Doc Storage Bar (via lark-cli) -->
+      <div class="feishu-bar" id="feishu-sync-bar">
+        <div class="feishu-bar-left">
+          <span class="feishu-dot" id="feishu-dot"></span>
+          <span class="feishu-status-text" id="feishu-status-text">飞书状态检测中...</span>
+          <span class="feishu-sep">·</span>
+          <label class="feishu-label" for="feishu-folder-select">存入目录</label>
+          <select id="feishu-folder-select" class="select feishu-select" onchange="onFeishuFolderChange(this.value)">
+            <option value="">自动创建「对标复刻文案库」</option>
+          </select>
+          <button class="btn btn-sm" onclick="promptCreateFeishuFolder()" title="在飞书云盘根目录新建文件夹">+ 新建目录</button>
+          <button class="btn btn-ghost btn-sm" onclick="loadFeishuState(true)" title="刷新飞书文件夹列表">刷新</button>
+        </div>
+        <div class="feishu-bar-right">
+          <label class="feishu-check-label" title="勾选后，存入飞书云文档时同时附上分镜速览图">
+            <input type="checkbox" id="feishu-inc-sb" onchange="onFeishuStoryboardToggle(this.checked)" />
+            <span>附带分镜图</span>
+          </label>
+          <a id="feishu-folder-link" class="feishu-folder-link" href="#" target="_blank" rel="noopener" style="display:none;">打开飞书目录 ↗</a>
+        </div>
+      </div>
+
+      <!-- Mode A: Benchmark Gallery Grid (for managing many benchmarks cleanly) -->
+      <div id="remix-list-view">
+        <div class="filter-bar" id="remix-filter-bar" style="display:none;">
+          <div class="filter-left">
+            <input type="text" id="bench-search" class="search-box" placeholder="搜索对标标题或口播文案..." oninput="renderBenchGrid()" />
+            <div class="seg-group" id="bench-cat-seg">
+              <button class="seg-btn active" data-bcat="" onclick="setBenchCatFilter('')">全部分组 <span id="bcat-all"></span></button>
+              <button class="seg-btn" data-bcat="creative" onclick="setBenchCatFilter('creative')">创意 <span id="bcat-creative"></span></button>
+              <button class="seg-btn" data-bcat="product" onclick="setBenchCatFilter('product')">产品设计 <span id="bcat-product"></span></button>
+            </div>
+            <div class="seg-group" id="bench-status-seg">
+              <button class="seg-btn active" data-bstat="" onclick="setBenchFilter('')">全部 <span id="bcnt-all"></span></button>
+              <button class="seg-btn" data-bstat="todo" onclick="setBenchFilter('todo')">待复刻 <span id="bcnt-todo"></span></button>
+              <button class="seg-btn" data-bstat="done" onclick="setBenchFilter('done')">已复刻 <span id="bcnt-done"></span></button>
+            </div>
+          </div>
+          <div style="display:flex; gap:8px; align-items:center;">
+            <button class="btn btn-sm btn-ghost" id="btn-clear-fuse" style="display:none;" onclick="clearFuseSelection()">清空已选</button>
+            <button class="btn btn-sm btn-primary" id="btn-open-fuse" style="display:none;" onclick="toggleMultiRemixBox()">融合复刻 (<span id="fuse-count">0</span>)</button>
+            <button class="btn btn-sm" id="btn-bench-batch" onclick="toggleBenchBatchMode()">批量管理</button>
+          </div>
+        </div>
+
+        <div class="batch-bar" id="bench-batch-bar" style="display:none;">
+          <div class="batch-bar-info">
+            已选 <strong id="bench-batch-count">0</strong> 条对标视频（点击卡片勾选/取消）
+          </div>
+          <div class="batch-bar-actions">
+            <button class="btn btn-sm" onclick="selectAllVisibleBenches()">全选当前</button>
+            <button class="btn btn-sm btn-ghost" onclick="clearSelectedBenches()">取消全选</button>
+            <button class="btn btn-sm btn-feishu" id="btn-bench-batch-feishu" onclick="batchSaveSelectedBenchesToFeishu()" disabled>批量存飞书</button>
+            <button class="btn btn-sm btn-danger" id="btn-bench-batch-del" onclick="confirmBatchDeleteBenchmarks()" disabled>批量删除</button>
+            <button class="btn btn-sm btn-ghost" onclick="toggleBenchBatchMode(false)">完成</button>
+          </div>
+        </div>
+
+        <!-- Multi-Benchmark Fusion Panel -->
+        <div class="panel" id="multi-remix-box" style="display:none; margin-bottom:24px;">
+          <div class="panel-label">
+            <span>多爆款融合复刻（吸收多条爆款的开头 + 中段节奏 + 结尾钩子）</span>
+            <button class="btn btn-ghost btn-sm" onclick="document.getElementById('multi-remix-box').style.display='none'">收起</button>
+          </div>
+          <div style="display:flex; gap:10px; margin-bottom:12px; flex-wrap:wrap;">
+            <input type="text" id="multi-remix-topic" class="input" style="flex:1; min-width:240px;" placeholder="你要融合复刻的新主题/暗线..." />
+            <select id="multi-remix-style" class="select">
+              <option value="犀利AI米白橙标">犀利AI米白橙标</option>
+              <option value="电影级丝滑卡点">电影级丝滑卡点</option>
+              <option value="赛博摇滚卡点MV">赛博摇滚卡点MV</option>
+              <option value="3D故事动画">3D故事动画</option>
+            </select>
+            <button class="btn btn-primary btn-sm" onclick="generateMultiRemixPrompt()">生成融合指令并复制</button>
+          </div>
+          <textarea id="multi-remix-output" class="editor-area" style="min-height:200px; display:none;"></textarea>
+        </div>
+
+        <div id="remix-empty" style="text-align:center; padding:72px 20px; color:var(--ink-3);">
+          <div style="font-size:15px; color:var(--ink-2); font-weight:500; margin-bottom:6px;">把抖音爆款链接粘进来，或直接把保存的 MP4 拖到上方</div>
+          <div style="font-size:13px;">支持批量导入多条爆款，自动存档原视频与口播文案，支持单条 1:1 复刻或多条融合复刻</div>
+        </div>
+
+        <div class="works-grid" id="bench-grid"></div>
+      </div>
+
+      <!-- Mode B: Single Benchmark 1:1 Deconstruct & Remix Workspace -->
+      <div id="remix-detail-view" style="display:none;">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:16px; flex-wrap:wrap;">
+          <button class="btn btn-sm" onclick="backToBenchGrid()">← 返回对标库</button>
+          <div style="display:flex; gap:8px; align-items:center;">
+            <select id="bench-detail-cat" class="select" onchange="changeBenchCategory(state.currentBench?.id, this.value)">
+              <option value="creative">创意</option>
+              <option value="product">产品设计</option>
+            </select>
+            <select id="bench-select" class="select" style="max-width:260px;" onchange="selectBenchmark(this.value)"></select>
+            <button class="btn btn-sm" id="btn-retranscribe" onclick="retranscribeCurrentBenchmark()" title="用高精度大模型重新提取文案">重新识别</button>
+            <button class="btn btn-ghost btn-sm" style="color:#DC2626;" onclick="removeCurrentBenchmark()">删除</button>
+          </div>
+        </div>
+
+        <div class="remix-layout">
+          <!-- Left: Deconstructed Source Video -->
+          <div class="panel">
+            <div class="video-frame">
+              <video id="bench-video" controls preload="metadata"></video>
+            </div>
+
+            <div style="display:flex; align-items:center; justify-content:space-between; font-size:12px; color:var(--ink-3); margin-bottom:10px;">
+              <span id="bench-pacing"></span>
+              <a href="#" id="bench-sb-link" style="color:var(--ink); text-decoration:none; font-weight:500;" onclick="event.preventDefault(); openBenchStoryboard()">分镜大图 ↗</a>
+            </div>
+
+            <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px;">
+              <button class="btn btn-sm" onclick="copyBenchPath('video')">复制视频地址</button>
+              <button class="btn btn-sm" onclick="copyBenchPath('transcript')">复制文案地址</button>
+              <button class="btn btn-sm" onclick="copyBenchPath('both')">复制全部地址</button>
+              <button class="btn btn-ghost btn-sm" style="margin-left:auto;" onclick="openBenchFolder()">打开目录</button>
+            </div>
+
+            <div class="seg-timeline" id="bench-segments"></div>
+          </div>
+
+          <!-- Right: 1:1 Structural Recreation -->
+          <div class="panel">
+            <div class="panel-label">
+              <span>1:1 像素级结构复刻</span>
+              <span style="font-size:12px; font-weight:400; color:var(--ink-3);">保留原片钩子与秒级节奏，换上你的主题</span>
+            </div>
+
+            <div style="display:flex; gap:10px; margin-bottom:14px; flex-wrap:wrap;">
+              <input type="text" id="remix-topic" class="input" style="flex:1; min-width:220px;" placeholder="你要换成的主题/暗线（例：Claude Code 低风险环境方案，引导评论留言）" />
+              <select id="remix-style" class="select">
+                <option value="犀利AI米白橙标">犀利AI米白橙标</option>
+                <option value="电影级丝滑卡点">电影级丝滑卡点</option>
+                <option value="赛博摇滚卡点MV">赛博摇滚卡点MV</option>
+                <option value="3D故事动画">3D故事动画</option>
+              </select>
+            </div>
+
+            <div style="display:flex; gap:8px; margin-bottom:14px; flex-wrap:wrap; align-items:center;">
+              <button class="btn btn-sm" onclick="generateRemixPrompt()">生成 AI 复刻指令</button>
+              <button class="btn btn-sm" onclick="copyRemixText()">复制</button>
+              <button class="btn btn-sm" onclick="saveBenchDraft()">暂存草稿</button>
+              <button class="btn btn-feishu btn-sm" id="btn-save-feishu" onclick="saveCurrentBenchToFeishu(false)">存入飞书</button>
+              <a id="bench-feishu-link" class="btn btn-sm feishu-doc-link-btn" href="#" target="_blank" rel="noopener" style="display:none;">飞书文档 ↗</a>
+              <button class="btn btn-primary btn-sm" style="margin-left:auto;" onclick="createProjectFromBench()">一键建项目并转 Remotion →</button>
+            </div>
+
+            <textarea id="remix-editor" class="editor-area" style="min-height:430px;" placeholder="点上方「生成 AI 复刻指令」可直接复制给 AI 秒写同结构新稿；或直接对照左侧原片逐句改写定稿，再点右上角一键转成新项目..." oninput="updateRemixStats()"></textarea>
+
+            <div class="editor-foot">
+              <span id="remix-stats-line">当前 0 字</span>
+              <span id="remix-compare-hint"></span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 2: Creation Studio -->
+    <section id="view-studio" class="view-section">
+      <div class="section-head">
+        <h2 class="section-title">创作台</h2>
+        <div style="display:flex; gap:10px;">
+          <button class="btn btn-sm" onclick="clearRefs()">清空参考篮</button>
+          <button class="btn btn-sm" onclick="pickTopRefs()">自动选高播 Top 3</button>
+        </div>
+      </div>
+
+      <div class="studio-layout">
+        <!-- Left Rail -->
+        <div style="display:flex; flex-direction:column; gap:20px;">
+          <div class="panel">
+            <div class="panel-label">
+              <span>参考历史作品</span>
+              <span style="font-size:12px; font-weight:400; color:var(--ink-3);">已选 <span id="studio-ref-count">0</span></span>
+            </div>
+            <div class="ref-list" id="studio-ref-list"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-label"><span>新建今日选题</span></div>
+            <div class="form-field">
+              <label>选题名称</label>
+              <input type="text" id="new-topic" class="input w-full" placeholder="例：视频号AI新闻" />
+            </div>
+            <div class="grid-2" style="gap:10px;">
+              <div class="form-field">
+                <label>日期</label>
+                <input type="date" id="new-date" class="input w-full" />
+              </div>
+              <div class="form-field">
+                <label>形式</label>
+                <select id="new-type" class="select w-full">
+                  <option value="video_news">视频号新闻</option>
+                  <option value="hybrid">视频 + 公众号</option>
+                  <option value="article">公众号图文</option>
+                  <option value="creative_video">创意短视频</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-field">
+              <label>画风</label>
+              <select id="new-style" class="select w-full">
+                <option value="犀利AI米白橙标">犀利AI米白橙标</option>
+                <option value="赛博摇滚卡点MV">赛博摇滚卡点MV</option>
+                <option value="国风水墨立轴">国风水墨立轴</option>
+                <option value="历史手绘长卷MV">历史手绘长卷MV</option>
+                <option value="深度硬核图文">深度硬核图文</option>
+              </select>
+            </div>
+            <div class="form-field">
+              <label>复用渲染模板（可选）</label>
+              <select id="new-clone-tpl" class="select w-full">
+                <option value="">不复制</option>
+              </select>
+            </div>
+            <div style="display:flex; gap:10px; margin-top:18px;">
+              <button class="btn" style="flex:1;" onclick="generateBrief()">生成 AI Brief</button>
+              <button class="btn btn-primary" style="flex:1;" onclick="createScaffold()">建今日目录</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Writing Canvas -->
+        <div class="panel">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:14px; flex-wrap:wrap;">
+            <div style="display:flex; gap:8px; flex:1; flex-wrap:wrap;">
+              <select id="editor-project" class="select" style="max-width:220px;" onchange="onEditorProjectChange()"></select>
+              <select id="editor-file" class="select" style="max-width:220px;" onchange="loadEditorFile()"></select>
+            </div>
+            <div style="display:flex; gap:8px;">
+              <button class="btn btn-sm" id="btn-preview-html" style="display:none;" onclick="openProjectWechatHtml()">预览排版</button>
+              <button class="btn btn-sm" onclick="copyEditorText()">复制</button>
+              <button class="btn btn-sm btn-primary" onclick="saveEditorFile()">保存</button>
+            </div>
+          </div>
+
+          <textarea id="editor-textarea" class="editor-area" placeholder="选择文档开始编辑脚本或文章..." oninput="updateEditorStats()"></textarea>
+
+          <div class="editor-foot">
+            <span id="editor-stats-line">0 字 · 云希 +22% 约 0s</span>
+            <span id="editor-path-hint"></span>
+          </div>
+
+          <div id="brief-preview-box" style="display:none; margin-top:22px; padding-top:20px; border-top:1px solid var(--border);">
+            <div class="panel-label">
+              <span>AI 创作参考 Brief</span>
+              <button class="btn btn-sm btn-primary" onclick="copyBrief()">复制给 AI</button>
+            </div>
+            <textarea id="brief-output" class="editor-area" style="min-height:220px;"></textarea>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 3: Metrics -->
+    <section id="view-metrics" class="view-section">
+      <div class="section-head">
+        <h2 class="section-title">播放量与阅读量</h2>
+        <a class="btn btn-sm" href="/api/metrics/template.csv" download>下载 CSV 模板</a>
+      </div>
+
+      <div class="tabs-line">
+        <button class="tab-line-btn active" data-mtab="quick" onclick="switchMetricsTab('quick')">快捷录入</button>
+        <button class="tab-line-btn" data-mtab="import" onclick="switchMetricsTab('import')">表格导入</button>
+        <button class="tab-line-btn" data-mtab="ai" onclick="switchMetricsTab('ai')">对话 / 截图写入</button>
+      </div>
+
+      <!-- Subtab 1: Quick Spreadsheet -->
+      <div id="mtab-quick">
+        <div class="filter-bar" style="margin-bottom:16px;">
+          <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+            <div class="seg-group">
+              <button class="seg-btn active" id="qm-seg-sph" onclick="setQuickPlatform('shipinhao')">微信视频号</button>
+              <button class="seg-btn" id="qm-seg-gzh" onclick="setQuickPlatform('gongzhonghao')">微信公众号</button>
+            </div>
+            <select id="qm-checkpoint" class="select">
+              <option value="latest">最新累计</option>
+              <option value="24h">24 小时</option>
+              <option value="72h">72 小时</option>
+              <option value="7d">7 天</option>
+            </select>
+            <label style="display:inline-flex; align-items:center; gap:5px; font-size:12px; color:var(--ink-2); cursor:pointer;">
+              <input type="checkbox" id="qm-only-pub" checked onchange="renderQuickMetricsTable()" /> 仅看已发布
+            </label>
+            <span style="font-size:12px; color:var(--ink-3);">支持直接输 1.8万 / 36.5%</span>
+          </div>
+          <button class="btn btn-primary btn-sm" onclick="saveQuickMetrics()">保存修改</button>
+        </div>
+        <div class="table-box" id="quick-metrics-table-wrap"></div>
+      </div>
+
+      <!-- Subtab 2: Import -->
+      <div id="mtab-import" style="display:none;">
+        <div class="grid-2" style="margin-bottom:24px;">
+          <div class="panel">
+            <div class="panel-label"><span>上传后台导出的 Excel / CSV</span></div>
+            <div class="form-field">
+              <select id="imp-platform" class="select w-full">
+                <option value="">自动识别平台（推荐）</option>
+                <option value="shipinhao">微信视频号</option>
+                <option value="gongzhonghao">微信公众号</option>
+              </select>
+            </div>
+            <div class="dropzone" id="import-dropzone" onclick="document.getElementById('import-file-input').click()">
+              <div style="font-weight:600; margin-bottom:4px;">点击选择或拖入 .xlsx / .csv</div>
+              <div style="font-size:12px; color:var(--ink-3);">自动识别列名并模糊匹配本库作品</div>
+              <input type="file" id="import-file-input" accept=".xlsx,.csv,.tsv,.txt" style="display:none;" onchange="handleImportFile(this.files[0])" />
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-label"><span>或直接粘贴表格内容</span></div>
+            <textarea id="imp-paste-text" class="textarea w-full" rows="6" placeholder="从视频号助手、公众号后台或 Excel 复制带表头的行粘贴到这里..."></textarea>
+            <div style="margin-top:12px; text-align:right;">
+              <button class="btn btn-primary btn-sm" onclick="handleImportPaste()">解析并匹配</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel" id="import-preview-card" style="display:none;">
+          <div class="panel-label">
+            <span>匹配预览（共 <span id="imp-row-count">0</span> 行）</span>
+            <button class="btn btn-primary btn-sm" onclick="commitImportRows()">确认写入</button>
+          </div>
+          <div class="table-box" id="import-preview-wrap" style="border:none;"></div>
+        </div>
+      </div>
+
+      <!-- Subtab 3: AI -->
+      <div id="mtab-ai" style="display:none;">
+        <div class="panel" style="max-width:780px;">
+          <div class="panel-label"><span>在聊天里发截图或一句话即可入库</span></div>
+          <p style="margin:0 0 14px; color:var(--ink-2);">
+            无需手动填表。直接把视频号助手或公众号后台的数据截图发给 AI，或者直接说：
+          </p>
+          <p style="margin:0 0 20px; padding:12px 14px; background:var(--surface-subtle); border-radius:8px; color:var(--ink);">
+            “昨天的哈基米 4 Neon 视频号播了 1.8 万，完播 36.5%，点赞 420，666 有 82 个，记入知识库。”
+          </p>
+          <div class="panel-label"><span>底层 CLI 命令</span></div>
+          <pre class="code-clean">python _workbench/cli.py log-metrics --project "哈基米4Neon" --platform shipinhao --views 1.8万 --completion 36.5 --likes 420 --leads 82
+python _workbench/cli.py log-metrics --project "哈基米4Neon" --platform gongzhonghao --views 5600 --likes 128 --shares 94</pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 4: Playbook -->
+    <section id="view-playbook" class="view-section">
+      <div style="max-width:880px;">
+        <div class="section-head">
+          <h2 class="section-title">画风与方法论</h2>
+          <button class="btn btn-primary btn-sm" onclick="savePlaybook()">保存修改</button>
+        </div>
+
+        <div class="panel" style="margin-bottom:24px;">
+          <div class="panel-label"><span>可复用工程模板</span></div>
+          <div class="table-box" id="templates-table-wrap" style="border:none;"></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-label">
+            <span>STYLE_PLAYBOOK.md</span>
+            <span style="font-size:12px; font-weight:400; color:var(--ink-3);">每次 AI 创作前自动读取</span>
+          </div>
+          <textarea id="playbook-editor" class="editor-area" style="min-height:520px;"></textarea>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Clean Detail Modal -->
+  <div class="modal-backdrop" id="detail-modal" onclick="if(event.target===this) closeDetailModal()">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <div style="min-width:0;">
+          <h3 class="modal-title" id="dm-title"></h3>
+          <div class="modal-sub" id="dm-sub"></div>
+        </div>
+        <div style="display:flex; gap:8px; flex-shrink:0;">
+          <button class="btn btn-sm" id="dm-status-btn" onclick="toggleDetailStatus()">已发布</button>
+          <button class="btn btn-sm" id="dm-ref-btn" onclick="toggleDetailRef()">+ 参考</button>
+          <button class="btn btn-sm" onclick="openDetailFolder()">打开目录</button>
+          <button class="btn btn-ghost btn-sm" style="color:#DC2626;" onclick="openDeleteProjectModal()">删除</button>
+          <button class="btn btn-ghost btn-sm" onclick="closeDetailModal()">关闭</button>
+        </div>
+      </div>
+
+      <div class="modal-body">
+        <div class="modal-media" id="dm-left"></div>
+        <div class="modal-content">
+          <div class="tabs-line" style="margin-bottom:18px;">
+            <button class="tab-line-btn active" data-dtab="meta" onclick="switchDetailTab('meta')">概览与复盘</button>
+            <button class="tab-line-btn" data-dtab="docs" onclick="switchDetailTab('docs')">脚本与文章</button>
+            <button class="tab-line-btn" data-dtab="metrics" onclick="switchDetailTab('metrics')">播放数据</button>
+          </div>
+          <div id="dm-tab-meta"></div>
+          <div id="dm-tab-docs" style="display:none;"></div>
+          <div id="dm-tab-metrics" style="display:none;"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="delete-project-modal" style="z-index:1200;" onclick="if(event.target===this) closeDeleteProjectModal()">
+    <div class="modal-sheet" style="max-width:460px; width:92%; height:auto;">
+      <div class="modal-head">
+        <h3 class="modal-title">删除作品</h3>
+        <button class="btn btn-ghost btn-sm" onclick="closeDeleteProjectModal()">取消</button>
+      </div>
+      <div style="padding:20px 24px;">
+        <p id="dp-msg" style="margin:0 0 14px; font-size:14px; line-height:1.6; color:var(--ink);"></p>
+        <label style="display:flex; align-items:center; gap:8px; font-size:13px; color:#DC2626; cursor:pointer; user-select:none; margin-bottom:20px;">
+          <input type="checkbox" id="dp-delete-files" />
+          <span>同时永久删除本地文件夹（不可恢复）</span>
+        </label>
+        <div style="display:flex; justify-content:flex-end; gap:10px;">
+          <button class="btn btn-sm" onclick="closeDeleteProjectModal()">取消</button>
+          <button class="btn btn-sm" style="background:#DC2626; border-color:#DC2626; color:#fff;" onclick="confirmDeleteProject()">确认删除</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="lightbox" id="lightbox" onclick="this.classList.remove('open')">
+    <img id="lightbox-img" src="" alt="" />
+  </div>
+
+  <div class="toasts" id="toasts"></div>
+
+  <script src="/static/app.js?v=20261201d"></script>
+</body>
+</html>

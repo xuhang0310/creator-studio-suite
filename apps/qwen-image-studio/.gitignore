@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.data/
+.run/
+.claude/
+output/
+*.local.json
+deliverables/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+__pycache__/
+*.pyc

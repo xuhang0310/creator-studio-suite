@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Colab CLI 资源监控台 · Compute Console</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Outfit:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/colab.css?v=20261129a" />
+</head>
+<body>
+  <div class="bg-grid" aria-hidden="true"></div>
+  <div class="bg-glow" aria-hidden="true"></div>
+
+  <!-- Top Instrument Header -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-group">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="12 2 22 8.5 22 15.5 12 22 2 15.5 2 8.5 12 2"></polygon>
+            <line x1="12" y1="22" x2="12" y2="15.5"></line>
+            <polyline points="22 8.5 12 15.5 2 8.5"></polyline>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <div class="brand-title">COLAB CLI <span class="brand-sep">/</span> 资源监控台</div>
+          <div class="brand-sub" id="cli-meta">正在读取 colab CLI 环境...</div>
+        </div>
+      </div>
+
+      <div class="topbar-center">
+        <button class="account-chip" id="btn-account-check" onclick="checkAccountApis()" title="点击检测 Tunnel API 与 Public API 连通性">
+          <span class="led led-muted" id="account-led"></span>
+          <span id="account-email">读取账号中...</span>
+          <span class="chip-tag" id="account-provider">--</span>
+        </button>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="auto-refresh-wrap" title="自动定时刷新只读状态（0 算力消耗）">
+          <label for="auto-refresh-select" class="sr-only">自动刷新频率</label>
+          <select id="auto-refresh-select" class="select-compact" onchange="setAutoRefresh(this.value)">
+            <option value="0">手动刷新</option>
+            <option value="30">每 30s</option>
+            <option value="60">每 60s</option>
+          </select>
+        </div>
+
+        <button class="btn btn-secondary" id="btn-refresh" onclick="refreshOverview(true)">
+          <svg class="icon-spin-target" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="23 4 23 10 17 10"></polyline>
+            <polyline points="1 20 1 14 7 14"></polyline>
+            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+          </svg>
+          <span>刷新状态</span>
+          <span class="btn-meta" id="refresh-latency">0 消耗</span>
+        </button>
+
+        <button class="btn btn-danger-ghost" id="btn-stop-all" onclick="stopAllSessions()">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="4" width="16" height="16" rx="2"></rect>
+          </svg>
+          <span>全部停止</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="shell">
+    <!-- Active Burn Alert Strip (shown only when active sessions > 0) -->
+    <div class="burn-alert" id="burn-alert" style="display:none;">
+      <div class="burn-alert-left">
+        <span class="led led-danger pulse"></span>
+        <span id="burn-alert-text">检测到在线实例正在运行，请注意算力消耗并在任务结束后释放。</span>
+      </div>
+      <div class="burn-alert-actions">
+        <a href="#section-sessions" class="btn btn-xs btn-secondary">查看在线实例</a>
+        <button class="btn btn-xs btn-danger" onclick="stopAllSessions()">立即全部停止</button>
+      </div>
+    </div>
+
+    <!-- Error Banner -->
+    <div class="error-banner" id="error-banner" style="display:none;">
+      <span id="error-banner-text"></span>
+      <button class="btn btn-xs btn-secondary" onclick="refreshOverview(true)">重试</button>
+    </div>
+
+    <!-- Hero Telemetry Deck -->
+    <section class="telemetry-deck reveal" style="--delay: 0ms;">
+      <!-- Card 1: Compute Units Balance -->
+      <article class="deck-card deck-balance">
+        <div class="card-kicker">
+          <span>算力单元余额 · COMPUTE UNITS</span>
+          <a class="text-link" href="https://colab.research.google.com/signup" target="_blank" rel="noopener">管理配额 ↗</a>
+        </div>
+        <div class="big-metric-row">
+          <div class="big-metric mono" id="metric-balance">--</div>
+          <div class="big-unit">CU</div>
+        </div>
+        <div class="metric-subline mono" id="metric-balance-exact">精确余额: --</div>
+        <div class="runway-grid" id="runway-grid">
+          <div class="runway-item">
+            <span class="runway-label">H100 约可跑</span>
+            <span class="runway-val mono" id="runway-h100">--</span>
+          </div>
+          <div class="runway-item">
+            <span class="runway-label">A100 约可跑</span>
+            <span class="runway-val mono" id="runway-a100">--</span>
+          </div>
+          <div class="runway-item">
+            <span class="runway-label">L4 约可跑</span>
+            <span class="runway-val mono" id="runway-l4">--</span>
+          </div>
+        </div>
+      </article>
+
+      <!-- Card 2: Live Burn Rate & API Health -->
+      <article class="deck-card deck-burn">
+        <div class="card-kicker">
+          <span>实时消耗速率 · LIVE BURN RATE</span>
+          <span class="status-pill pill-safe" id="burn-status-pill">检查中</span>
+        </div>
+        <div class="big-metric-row">
+          <div class="big-metric mono" id="metric-rate">--</div>
+          <div class="big-unit">CU / hr</div>
+        </div>
+        <div class="metric-subline" id="metric-burn-hint">正在同步后端分配状态...</div>
+        <div class="channel-row">
+          <div class="channel-item">
+            <span class="led led-muted" id="led-tunnel"></span>
+            <span>Tunnel API</span>
+            <strong class="mono" id="val-tunnel">待检</strong>
+          </div>
+          <div class="channel-item">
+            <span class="led led-muted" id="led-public"></span>
+            <span>Public API</span>
+            <strong class="mono" id="val-public">待检</strong>
+          </div>
+          <button class="btn-inline" id="btn-test-api" onclick="checkAccountApis()">测连通</button>
+        </div>
+      </article>
+
+      <!-- Card 3: Entitlement Summary & Batch Probe -->
+      <article class="deck-card deck-probe">
+        <div class="card-kicker">
+          <span>账号开通权限 · ELIGIBILITY & PROBE</span>
+          <span class="mono muted-xs" id="last-updated-at">--:--:--</span>
+        </div>
+        <div class="entitlement-stats">
+          <div class="ent-stat">
+            <div class="ent-val mono" id="stat-gpu-elig">--</div>
+            <div class="ent-label">GPU 已开通</div>
+          </div>
+          <div class="ent-stat">
+            <div class="ent-val mono accent-amber" id="stat-highvram-elig">--</div>
+            <div class="ent-label">48G+ 大显存</div>
+          </div>
+          <div class="ent-stat">
+            <div class="ent-val mono accent-cyan" id="stat-tpu-elig">--</div>
+            <div class="ent-label">TPU 已开通</div>
+          </div>
+          <div class="ent-stat">
+            <div class="ent-val mono" id="stat-active-count">--</div>
+            <div class="ent-label">在线实例</div>
+          </div>
+        </div>
+        <div class="probe-note">
+          权限查询 <strong>0 消耗</strong>；点击下方实测会<strong>逐个短暂开机验货并自动 stop 释放</strong>。
+        </div>
+        <div class="probe-cta-row">
+          <button class="btn btn-primary" id="btn-probe-highvram" onclick="startBatchProbe(['G4','H100','A100'])">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+            </svg>
+            <span>实测 48G+ 库存 (G4/H100/A100)</span>
+          </button>
+          <button class="btn btn-secondary" id="btn-probe-allgpu" onclick="startBatchProbe(['G4','H100','A100','L4','T4'])">
+            <span>全测 GPU</span>
+          </button>
+        </div>
+      </article>
+    </section>
+
+    <!-- Live Batch Probe Stream Drawer (only visible when batch job exists) -->
+    <section class="batch-panel" id="batch-panel" style="display:none;">
+      <div class="batch-header">
+        <div class="batch-title-wrap">
+          <span class="led led-amber pulse" id="batch-led"></span>
+          <strong id="batch-title">串行库存探测任务</strong>
+          <span class="mono muted-xs" id="batch-progress"></span>
+        </div>
+        <div class="batch-actions">
+          <button class="btn btn-xs btn-danger-ghost" id="btn-cancel-batch" onclick="cancelBatchProbe()">中止剩余队列</button>
+          <button class="btn btn-xs btn-secondary" id="btn-hide-batch" onclick="hideBatchPanel()" style="display:none;">收起</button>
+        </div>
+      </div>
+      <div class="batch-log mono" id="batch-log"></div>
+    </section>
+
+    <!-- Section: Active Sessions (always visible near top for zero-burn discipline) -->
+    <section class="panel-section reveal" id="section-sessions" style="--delay: 70ms;">
+      <div class="section-head">
+        <div class="section-title-group">
+          <h2 class="section-title">在线运行实例</h2>
+          <span class="count-badge mono" id="sessions-count-badge">0</span>
+          <span class="section-desc">实时同步 <code class="mono">colab sessions</code> 与 <code class="mono">colab status</code></span>
+        </div>
+        <div class="section-tools">
+          <button class="btn btn-xs btn-secondary" onclick="openLaunchModal('H100')">+ 快速启动实例</button>
+        </div>
+      </div>
+      <div id="sessions-container">
+        <div class="empty-safe-bar">
+          <span class="led led-safe"></span>
+          <span>正在读取在线实例...</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section: Available Compute Resource Matrix -->
+    <section class="panel-section reveal" id="section-matrix" style="--delay: 130ms;">
+      <div class="section-head matrix-head">
+        <div class="section-title-group">
+          <h2 class="section-title">可用计算资源矩阵</h2>
+          <span class="section-desc">绿色「账号已开通」来自实时 ccu-info 权限，点击「实测库存」可验证此刻机房现货与真实显存</span>
+        </div>
+        <div class="matrix-controls">
+          <div class="seg-tabs" id="resource-filter-tabs">
+            <button class="seg-tab active" data-filter="all" onclick="setResourceFilter('all')">全部</button>
+            <button class="seg-tab" data-filter="highvram" onclick="setResourceFilter('highvram')">48G+ 大显存</button>
+            <button class="seg-tab" data-filter="gpu" onclick="setResourceFilter('gpu')">GPU</button>
+            <button class="seg-tab" data-filter="tpu" onclick="setResourceFilter('tpu')">TPU</button>
+            <button class="seg-tab" data-filter="cpu" onclick="setResourceFilter('cpu')">CPU</button>
+          </div>
+
+          <label class="toggle-chip" title="为探测、启动与复制的命令自动附带 --high-mem（L4 / TPU 单规格会自动忽略）">
+            <input type="checkbox" id="global-high-mem" checked onchange="renderMatrix()" />
+            <span class="toggle-track"></span>
+            <span class="toggle-label mono">--high-mem</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="resource-grid" id="resource-grid">
+        <div class="skeleton-card"></div>
+        <div class="skeleton-card"></div>
+        <div class="skeleton-card"></div>
+      </div>
+    </section>
+
+    <!-- Bottom Split: Session History Logs + Raw CLI Diagnostics -->
+    <section class="split-deck reveal" style="--delay: 190ms;">
+      <!-- History Logs -->
+      <article class="panel-card">
+        <div class="section-head compact-head">
+          <div class="section-title-group">
+            <h3 class="section-title-sm">历史会话日志</h3>
+            <span class="mono muted-xs">colab log</span>
+          </div>
+          <button class="btn-inline" onclick="loadHistoryList()">刷新列表</button>
+        </div>
+        <div class="history-pills" id="history-pills">
+          <span class="muted-xs">加载历史记录...</span>
+        </div>
+        <div class="terminal-box mono" id="history-log-box">点击上方历史会话名称查看事件时间线。</div>
+      </article>
+
+      <!-- Raw CLI Inspector -->
+      <article class="panel-card">
+        <div class="section-head compact-head">
+          <div class="section-title-group">
+            <h3 class="section-title-sm">CLI 原始回执</h3>
+            <span class="mono muted-xs">真实命令行输出</span>
+          </div>
+          <div class="mini-tabs" id="raw-tabs">
+            <button class="mini-tab active" data-raw="ccu" onclick="switchRawTab('ccu')">ccu-info</button>
+            <button class="mini-tab" data-raw="usage" onclick="switchRawTab('usage')">usage</button>
+            <button class="mini-tab" data-raw="sessions" onclick="switchRawTab('sessions')">sessions</button>
+            <button class="mini-tab" data-raw="whoami" onclick="switchRawTab('whoami')">whoami</button>
+          </div>
+        </div>
+        <pre class="terminal-box mono" id="raw-output-box">等待首次同步...</pre>
+      </article>
+    </section>
+  </main>
+
+  <!-- Launch Session Modal -->
+  <div class="modal-backdrop" id="launch-modal" style="display:none;" onclick="if(event.target===this) closeLaunchModal()">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="launch-modal-title">
+      <div class="modal-head">
+        <div>
+          <div class="card-kicker" style="margin-bottom:4px;">PROVISION RUNTIME · 启动持久会话</div>
+          <h3 id="launch-modal-title" class="modal-title">启动 Colab 实例</h3>
+        </div>
+        <button class="icon-close" onclick="closeLaunchModal()" aria-label="关闭">&times;</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="form-row">
+          <label class="form-label" for="launch-acc">计算规格</label>
+          <select id="launch-acc" class="input-field mono" onchange="updateLaunchPreview()">
+            <option value="G4">G4 (NVIDIA RTX PRO 6000 · 96 GB GDDR7)</option>
+            <option value="H100">H100 (NVIDIA H100 SXM · 80 GB HBM3)</option>
+            <option value="A100">A100 (NVIDIA A100 · 40/80 GB HBM2e)</option>
+            <option value="L4">L4 (NVIDIA L4 · 24 GB GDDR6)</option>
+            <option value="T4">T4 (NVIDIA T4 · 16 GB GDDR6)</option>
+            <option value="V6E1">V6E1 (Cloud TPU v6e-1 · 32 GB HBM)</option>
+            <option value="V5E1">V5E1 (Cloud TPU v5e-1 · 16 GB HBM)</option>
+            <option value="CPU">CPU (Standard / High-RAM VM)</option>
+          </select>
+        </div>
+
+        <div class="form-row">
+          <label class="form-label" for="launch-name">会话名称 (-s)</label>
+          <input id="launch-name" type="text" class="input-field mono" placeholder="例如: h100_work" oninput="updateLaunchPreview()" />
+          <div class="field-hint">仅支持字母、数字、下划线和短横线。</div>
+        </div>
+
+        <div class="form-row form-inline">
+          <label class="toggle-chip">
+            <input type="checkbox" id="launch-high-mem" checked onchange="updateLaunchPreview()" />
+            <span class="toggle-track"></span>
+            <span class="toggle-label">申请高内存规格 (--high-mem)</span>
+          </label>
+          <span class="field-hint" id="launch-high-mem-hint"></span>
+        </div>
+
+        <div class="cmd-preview-box">
+          <div class="cmd-preview-label">将执行的 CLI 命令</div>
+          <code class="mono" id="launch-cmd-preview">colab new -s h100_work --gpu H100 --high-mem</code>
+        </div>
+
+        <div class="modal-warn">
+          启动后实例会持续在线并按小时消耗 Compute Units，使用完毕请务必在本页点击「停止释放」或运行 <code>colab stop</code>。
+        </div>
+      </div>
+
+      <div class="modal-foot">
+        <button class="btn btn-secondary" onclick="closeLaunchModal()">取消</button>
+        <button class="btn btn-primary" id="btn-confirm-launch" onclick="submitLaunchSession()">确认启动实例</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Stack -->
+  <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
+
+  <script src="/static/colab.js?v=20261129a"></script>
+</body>
+</html>
