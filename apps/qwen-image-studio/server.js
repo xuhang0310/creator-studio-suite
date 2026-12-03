@@ -897,11 +897,14 @@ app.delete("/api/jobs/:id", async (req, res) => {
     return res.status(409).json({ error: "任务正在执行中，请先取消后再删除" });
   }
   const excludeProjectId = cleanText(req.query.projectId || "", 100);
-  const removed = storage.deleteJob(id);
+  const isVideo = job?.mediaType === "video";
   const { referencedOnBoard } = storage.scrubJobFromProjects(
     id,
-    excludeProjectId,
+    isVideo ? "" : excludeProjectId,
   );
+  if (isVideo && job.status === "completed" && referencedOnBoard)
+    storage.archiveVideo(job);
+  const removed = storage.deleteJob(id);
   if (job?.mediaType === "video" && job.provider === "colab" && !referencedOnBoard) {
     const localMp4 = colabVideo.localVideoPathFor(job);
     if (localMp4) {
@@ -1122,7 +1125,8 @@ function validateProject(value) {
               (job.ratio === undefined ||
                 Object.hasOwn(videoRatios, job.ratio)) &&
               (!job.videoUrl || safeVideoUrl(job.videoUrl)) &&
-              (!job.downloadUrl || safeVideoUrl(job.downloadUrl)),
+              (!job.downloadUrl || safeVideoUrl(job.downloadUrl)) &&
+              !storage.archivedVideo(job.id),
           )
           .slice(0, 10000)
       : [],

@@ -69,11 +69,13 @@ const pageTitle = computed(
 );
 const saveLabel = computed(
   () =>
-    ({
-      saved: "已保存",
-      error: "保存失败",
-      loading: "正在恢复…",
-    })[s.saved] || "保存中…",
+    s.saveConflict
+      ? "保存冲突"
+      : ({
+          saved: "已保存",
+          error: "保存失败",
+          loading: "正在恢复…",
+        })[s.saved] || "保存中…",
 );
 const connectionLabel = computed(() =>
   s.health.state === "online"
@@ -227,8 +229,16 @@ onBeforeUnmount(() => {
             :name="s.saved === 'saved' ? 'check' : 'refresh'"
             :class="{ spinning: !['saved', 'error'].includes(s.saved) }"
           />{{ saveLabel }}</small
-        ><button
-          v-if="s.saved === 'error'"
+        ><template v-if="s.saveConflict">
+          <button class="sidebar-retry" @click="store.exportProject">
+            导出草稿
+          </button>
+          <button class="sidebar-retry" @click="store.reloadSavedProject">
+            载入已保存版本
+          </button>
+        </template>
+        <button
+          v-else-if="s.saved === 'error'"
           class="sidebar-retry"
           @click="store.flush"
         >

@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -75,58 +75,26 @@ def api_suite_links() -> Dict[str, str]:
 
 def _safe_workspace_path(rel_path: str) -> Path:
     clean = rel_path.lstrip("/\\")
-    target = (kb.WORKSPACE_ROOT / clean).resolve()
     root = kb.WORKSPACE_ROOT.resolve()
-    if not str(target).startswith(str(root)):
+    target = (root / clean).resolve()
+    if not target.is_relative_to(root):
         raise HTTPException(status_code=403, detail="Path outside workspace")
     if not target.exists():
         raise HTTPException(status_code=404, detail=f"File not found: {rel_path}")
     return target
 
 
+def _serve_media_file(target: Path) -> FileResponse:
+    if not target.is_file():
+        raise HTTPException(status_code=400, detail="Not a file")
+    ctype = mimetypes.guess_type(str(target))[0] or "application/octet-stream"
+    return FileResponse(target, media_type=ctype)
+
+
 @app.get("/media/{rel_path:path}")
-def serve_media(rel_path: str, request: Request) -> Response:
+def serve_media(rel_path: str) -> FileResponse:
     """Serve images, HTML previews, and HTTP-Range seekable MP4 video streams."""
-    target = _safe_workspace_path(rel_path)
-    if target.is_dir():
-        raise HTTPException(status_code=400, detail="Is a directory")
-
-    ctype, _ = mimetypes.guess_type(str(target))
-    if not ctype:
-        ctype = "application/octet-stream"
-
-    file_size = target.stat().st_size
-    range_header = request.headers.get("range")
-
-    if range_header and range_header.startswith("bytes="):
-        byte_range = range_header.replace("bytes=", "").split(",")[0].strip()
-        start_s, _, end_s = byte_range.partition("-")
-        start = int(start_s) if start_s else 0
-        end = int(end_s) if end_s else file_size - 1
-        end = min(end, file_size - 1)
-        if start > end or start >= file_size:
-            return Response(status_code=416, headers={"Content-Range": f"bytes */{file_size}"})
-        chunk_len = end - start + 1
-
-        def iter_range():
-            with target.open("rb") as f:
-                f.seek(start)
-                remaining = chunk_len
-                while remaining > 0:
-                    data = f.read(min(256 * 1024, remaining))
-                    if not data:
-                        break
-                    remaining -= len(data)
-                    yield data
-
-        headers = {
-            "Content-Range": f"bytes {start}-{end}/{file_size}",
-            "Accept-Ranges": "bytes",
-            "Content-Length": str(chunk_len),
-        }
-        return StreamingResponse(iter_range(), status_code=206, media_type=ctype, headers=headers)
-
-    return FileResponse(str(target), media_type=ctype, headers={"Accept-Ranges": "bytes"})
+    return _serve_media_file(_safe_workspace_path(rel_path))
 
 
 # ---------------- Pydantic Models ----------------
@@ -456,9 +424,9 @@ def api_open_folder(req: OpenFolderReq) -> Dict[str, Any]:
 
 def _safe_bench_path(rel_path: str) -> Path:
     clean = rel_path.lstrip("/\\")
-    target = (remix.BENCHMARKS_DIR / clean).resolve()
     root = remix.BENCHMARKS_DIR.resolve()
-    if not str(target).startswith(str(root)):
+    target = (root / clean).resolve()
+    if not target.is_relative_to(root):
         raise HTTPException(status_code=403, detail="Path outside benchmarks")
     if not target.exists():
         raise HTTPException(status_code=404, detail=f"Benchmark media not found: {rel_path}")
@@ -466,43 +434,8 @@ def _safe_bench_path(rel_path: str) -> Path:
 
 
 @app.get("/bench-media/{rel_path:path}")
-def serve_bench_media(rel_path: str, request: Request) -> Response:
-    target = _safe_bench_path(rel_path)
-    if target.is_dir():
-        raise HTTPException(status_code=400, detail="Is a directory")
-    ctype, _ = mimetypes.guess_type(str(target))
-    if not ctype:
-        ctype = "application/octet-stream"
-    file_size = target.stat().st_size
-    range_header = request.headers.get("range")
-    if range_header and range_header.startswith("bytes="):
-        byte_range = range_header.replace("bytes=", "").split(",")[0].strip()
-        start_s, _, end_s = byte_range.partition("-")
-        start = int(start_s) if start_s else 0
-        end = int(end_s) if end_s else file_size - 1
-        end = min(end, file_size - 1)
-        if start > end or start >= file_size:
-            return Response(status_code=416, headers={"Content-Range": f"bytes */{file_size}"})
-        chunk_len = end - start + 1
-
-        def iter_range():
-            with target.open("rb") as f:
-                f.seek(start)
-                remaining = chunk_len
-                while remaining > 0:
-                    data = f.read(min(256 * 1024, remaining))
-                    if not data:
-                        break
-                    remaining -= len(data)
-                    yield data
-
-        headers = {
-            "Content-Range": f"bytes {start}-{end}/{file_size}",
-            "Accept-Ranges": "bytes",
-            "Content-Length": str(chunk_len),
-        }
-        return StreamingResponse(iter_range(), status_code=206, media_type=ctype, headers=headers)
-    return FileResponse(str(target), media_type=ctype, headers={"Accept-Ranges": "bytes"})
+def serve_bench_media(rel_path: str) -> FileResponse:
+    return _serve_media_file(_safe_bench_path(rel_path))
 
 
 class BenchUrlReq(BaseModel):
@@ -687,7 +620,7 @@ def api_retranscribe_benchmark(bench_id: str) -> Dict[str, Any]:
 @app.post("/api/benchmarks/{bench_id}/open-folder")
 def api_open_bench_folder(bench_id: str) -> Dict[str, Any]:
     bdir = (remix.BENCHMARKS_DIR / bench_id).resolve()
-    if not str(bdir).startswith(str(remix.BENCHMARKS_DIR.resolve())) or not bdir.exists():
+    if not bdir.is_relative_to(remix.BENCHMARKS_DIR.resolve()) or not bdir.is_dir():
         raise HTTPException(status_code=404, detail="目录不存在")
     if os.name == "nt":
         subprocess.Popen(["explorer", str(bdir)])

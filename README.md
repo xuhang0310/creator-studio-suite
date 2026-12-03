@@ -121,11 +121,13 @@ npm start
 ## 开发与校验
 
 ```powershell
-# 校验文案工作台 Python 语法
-python -m py_compile apps/copy-workbench/*.py
+# 校验文案工作台 Python 语法与 API 回归测试
+cd apps\copy-workbench
+python -m compileall -q -l .
+python -m unittest discover -s tests
 
 # 校验 Qwen Image 工作室代码、构建与测试
-cd apps\qwen-image-studio
+cd ..\qwen-image-studio
 npm run check
 npm run test:workspace
 npm run test:image

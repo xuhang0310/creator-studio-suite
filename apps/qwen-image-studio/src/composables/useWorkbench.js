@@ -1,4 +1,4 @@
-import { reactive, computed, watch, onBeforeUnmount, toRaw } from "vue";
+import { reactive, computed, watch, nextTick, onBeforeUnmount, toRaw } from "vue";
 import defaults from "../../shared/config.json";
 import { imageFileError } from "../image-upload";
 import {
@@ -30,13 +30,23 @@ const BOARD_KEY = "qwen-image-gallery-board-v1";
 const BACKUP_KEY = "qwen-image-gallery-project-v2";
 const NAV_KEY = "qwen-image-gallery-navigation-v1";
 const SAVE_DELAY = 800;
-const read = (key, fallback) => {
+const SAVE_CONFLICT =
+  "项目已在另一个窗口更新。可导出当前草稿，或载入已保存版本。";
+const read = (key, fallback, storage = "localStorage") => {
   try {
-    return JSON.parse(localStorage.getItem(key)) || fallback;
+    return JSON.parse(globalThis[storage].getItem(key)) || fallback;
   } catch {
     return fallback;
   }
 };
+function readProjectBackup(id) {
+  const key = BACKUP_KEY + ":" + id;
+  return (
+    read(key, null, "sessionStorage") ||
+    read(key, null) ||
+    (id === "default" ? read(BACKUP_KEY, null) : null)
+  );
+}
 const normalizeEngine = (engine) => ({
   ...engine,
   model: imageProfile(engine.model)?.model || "gpt-image-2",
@@ -109,6 +119,7 @@ export function useWorkbench() {
     health: { state: "checking" },
     saved: "loading",
     saveError: "",
+    saveConflict: false,
     revision: 0,
     currentProject: { id: navigation.projectId || "default", name: "默认项目" },
     projects: [],
@@ -237,7 +248,6 @@ export function useWorkbench() {
     dirty = false,
     interacting = false,
     savingCount = 0,
-    blockedSave = false,
     healthTimer,
     colabTimer;
   let submissionOrder = 0;
@@ -271,27 +281,38 @@ export function useWorkbench() {
     if (index >= 0) s.toasts.splice(index, 1);
   }
   function backup() {
+    if (!s.ready) return;
+    const key = BACKUP_KEY + ":" + s.currentProject.id;
     try {
-      localStorage.setItem(
-        BACKUP_KEY + ":" + s.currentProject.id,
-        JSON.stringify({
-          ...snapshot(),
-          dirty: dirty || savingCount > 0,
-          savedAt: Date.now(),
-        }),
-      );
+      const value = JSON.stringify({
+        ...snapshot(),
+        dirty: dirty || savingCount > 0,
+        revision: s.revision,
+        conflict: s.saveConflict,
+        savedAt: Date.now(),
+      });
+      try {
+        // A refresh in this tab should recover its own draft, not another tab's.
+        sessionStorage.setItem(key, value);
+      } catch {
+        /* Fall back to the persistent browser backup. */
+      }
+      localStorage.setItem(key, value);
     } catch {
-      s.saveError = "浏览器备份空间不足，项目仍会保存到本地服务";
+      if (!s.saveConflict)
+        s.saveError = "浏览器备份空间不足，项目仍会保存到本地服务";
     }
   }
   function flush() {
     clearTimeout(saveTimer);
-    if (!s.ready || !dirty || blockedSave) return saveChain;
+    if (!s.ready || !dirty) return saveChain;
+    backup();
+    if (s.saveConflict) return saveChain;
     const data = snapshot();
     dirty = false;
     savingCount++;
     saveChain = saveChain.then(async () => {
-      if (blockedSave || disposed) {
+      if (s.saveConflict || disposed) {
         dirty = true;
         savingCount--;
         return;
@@ -312,8 +333,9 @@ export function useWorkbench() {
         s.saved = "error";
         s.saveError = error.message;
         if (error.status === 409) {
-          blockedSave = true;
-          toast(error.message, "error");
+          s.saveConflict = true;
+          s.saveError = SAVE_CONFLICT;
+          toast(SAVE_CONFLICT, "error");
         } else if (!disposed) saveTimer = setTimeout(flush, 5000);
       } finally {
         savingCount--;
@@ -334,14 +356,11 @@ export function useWorkbench() {
   function changed() {
     if (!s.ready) return;
     dirty = true;
-    s.saved = "saving";
+    if (!s.saveConflict) s.saved = "saving";
     clearTimeout(saveTimer);
     // A drag or pan saves once when the pointer is released.
     if (interacting) return;
-    saveTimer = setTimeout(() => {
-      backup();
-      flush();
-    }, SAVE_DELAY);
+    saveTimer = setTimeout(flush, SAVE_DELAY);
   }
   function beginInteraction() {
     interacting = true;
@@ -470,7 +489,11 @@ export function useWorkbench() {
     s.projects = data.projects;
     return data;
   }
-  async function openProject(id, view = "canvas") {
+  async function openProject(
+    id,
+    view = "canvas",
+    { reloadConflict = false } = {},
+  ) {
     if (s.projectBusy) return false;
     if (s.inFlight || s.preparing) {
       toast("请等待当前提交完成后再切换项目");
@@ -479,8 +502,8 @@ export function useWorkbench() {
     s.projectBusy = true;
     try {
       await flush();
-      if (s.saved === "error")
-        throw new Error("当前画布尚未保存，请先重试保存后切换项目");
+      if (s.saved === "error" && !(reloadConflict && s.saveConflict))
+        throw new Error("当前画布尚未保存，请先处理保存错误再切换项目");
       const project = await request("/api/projects/" + encodeURIComponent(id));
       await request(
         "/api/projects/" + encodeURIComponent(id) + "/activate",
@@ -513,9 +536,10 @@ export function useWorkbench() {
       for (const job of [...s.jobs, ...s.videoJobs]) syncNode(job);
       for (const job of s.jobs.filter(pending)) pollJob(job.id);
       for (const job of s.videoJobs.filter(pending)) pollVideo(job.id);
+      await nextTick();
       s.ready = true;
       dirty = false;
-      blockedSave = false;
+      s.saveConflict = false;
       s.saved = "saved";
       s.saveError = "";
       s.view = view;
@@ -528,6 +552,16 @@ export function useWorkbench() {
       s.projectBusy = false;
     }
   }
+  async function reloadSavedProject() {
+    if (
+      !s.saveConflict ||
+      !window.confirm(
+        "载入已保存版本会放弃此窗口的未保存草稿。请先导出需要保留的内容。确定载入吗？",
+      )
+    )
+      return false;
+    return openProject(s.currentProject.id, s.view, { reloadConflict: true });
+  }
   async function createProject(name) {
     if (s.projectBusy || s.inFlight || s.preparing) {
       toast("请等待当前提交完成后再创建项目");
@@ -536,7 +570,7 @@ export function useWorkbench() {
     try {
       await flush();
       if (s.saved === "error")
-        throw new Error("当前画布尚未保存，请先重试保存");
+        throw new Error("当前画布尚未保存，请先处理保存错误");
       const project = await request("/api/projects", jsonOptions({ name }));
       await refreshProjects();
       return await openProject(project.id);
@@ -992,12 +1026,11 @@ export function useWorkbench() {
     tick();
   }
   async function initialize() {
-    const legacyJobs =
-      read(JOB_KEY, []).map?.(normalizeJob).filter(Boolean) || [];
-    const legacyBoard = normalizeBoard(read(BOARD_KEY, {}));
-    let localBackup =
-      read(BACKUP_KEY + ":" + s.currentProject.id, null) ||
-      (s.currentProject.id === "default" ? read(BACKUP_KEY, null) : null);
+    const storedJobs = read(JOB_KEY, null);
+    const legacyJobs = Array.isArray(storedJobs) ? storedJobs : [];
+    const legacyBoard = read(BOARD_KEY, null);
+    let needsSave = true;
+    let localBackup = readProjectBackup(s.currentProject.id);
     try {
       const [collection, data, config, videos] = await Promise.all([
         request("/api/projects"),
@@ -1011,19 +1044,24 @@ export function useWorkbench() {
         : collection.activeProjectId;
       const project = await request("/api/projects/" + encodeURIComponent(id));
       s.currentProject = { id: project.id, name: project.name };
-      localBackup =
-        read(BACKUP_KEY + ":" + id, null) ||
-        (id === "default" ? read(BACKUP_KEY, null) : null);
+      localBackup = readProjectBackup(id);
       Object.assign(s.config, config);
       if (config.engine) s.engine = normalizeEngine(config.engine);
-      s.revision = project.revision;
+      // Backups from older versions have no revision. Never rebase them onto a saved project.
+      const draftRevision = localBackup?.revision ?? 0;
+      s.revision = localBackup?.dirty ? draftRevision : project.revision;
+      s.saveConflict = Boolean(
+        localBackup?.dirty &&
+          (localBackup.conflict || draftRevision !== project.revision),
+      );
+      const migrateLegacy =
+        id === "default" && !project.revision && (legacyJobs.length || legacyBoard);
+      needsSave = Boolean(localBackup?.dirty || migrateLegacy);
       const restored = localBackup?.dirty
         ? localBackup
-        : project.revision
-          ? project
-          : id === "default"
-            ? { jobs: legacyJobs, board: legacyBoard, hiddenJobIds: [] }
-            : project;
+        : migrateLegacy
+          ? { jobs: legacyJobs, board: legacyBoard || {}, hiddenJobIds: [] }
+          : project;
       s.hiddenJobIds = restored.hiddenJobIds || [];
       const map = new Map();
       // Database results are authoritative; browser snapshots carry legacy jobs.
@@ -1041,21 +1079,28 @@ export function useWorkbench() {
         ).values(),
       ].sort((a, b) => b.createdAt - a.createdAt);
       s.board = normalizeBoard(restored.board);
-      s.saved = "saved";
+      s.saved = s.saveConflict ? "error" : "saved";
+      s.saveError = s.saveConflict ? SAVE_CONFLICT : "";
     } catch (error) {
       s.libraryError = "素材加载失败：" + error.message;
       s.jobs = (localBackup?.jobs || legacyJobs)
         .map(normalizeJob)
         .filter(Boolean);
-      s.board = normalizeBoard(localBackup?.board || legacyBoard);
+      s.board = normalizeBoard(localBackup?.board || legacyBoard || {});
       s.videoJobs = (localBackup?.videoJobs || [])
         .map(normalizeVideoJob)
         .filter(Boolean);
+      s.revision = localBackup?.revision ?? 0;
+      s.saveConflict = Boolean(localBackup?.conflict);
       s.saved = "error";
-      s.saveError = "本地服务暂时不可用，已恢复浏览器备份";
+      s.saveError = s.saveConflict
+        ? SAVE_CONFLICT
+        : "本地服务暂时不可用，已恢复浏览器备份";
       toast(error.message, "error");
     }
     restoreNodeEngines(s.board);
+    // Let queued job watchers see the load as initialization, not a user edit.
+    await nextTick();
     s.ready = true;
     for (const node of s.board.nodes) {
       if (node.imageEdit) {
@@ -1079,7 +1124,7 @@ export function useWorkbench() {
     for (const job of s.jobs.filter(pending)) pollJob(job.id);
     for (const job of s.videoJobs.filter(pending)) pollVideo(job.id);
     checkVideoEngine();
-    changed();
+    if (needsSave) changed();
     checkHealth();
     healthTimer = setInterval(checkHealth, 15000);
     colabTimer = setInterval(() => {
@@ -1262,6 +1307,12 @@ export function useWorkbench() {
       return false;
     }
     try {
+      if (isVideo) {
+        // Persist any new canvas references before deciding whether a video can be removed.
+        await flush();
+        if (s.saved === "error")
+          throw new Error("画布尚未保存，请处理保存错误后再删除视频");
+      }
       await request(
         `/api/jobs/${encodeURIComponent(id)}?projectId=${encodeURIComponent(s.currentProject.id)}`,
         { method: "DELETE" },
@@ -1409,7 +1460,7 @@ export function useWorkbench() {
         throw new Error("项目包含无效的节点或连线");
       await flush();
       if (s.saved === "error")
-        throw new Error("当前画布尚未保存，请先重试保存");
+        throw new Error("当前画布尚未保存，请先处理保存错误");
       const project = await request(
         "/api/projects",
         jsonOptions({
@@ -1482,6 +1533,7 @@ export function useWorkbench() {
     undoClearBoard,
     exportProject,
     importProject,
+    reloadSavedProject,
     checkHealth,
     sourceUrl,
     generationConfig,

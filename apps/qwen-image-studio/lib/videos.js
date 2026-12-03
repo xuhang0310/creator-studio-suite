@@ -1359,7 +1359,7 @@ function createVideos({
     }
   });
   app.get("/api/videos/media/:id", async (req, res) => {
-    const job = storage.get(req.params.id);
+    const job = storage.get(req.params.id) || storage.archivedVideo?.(req.params.id);
     if (
       job?.mediaType !== "video" ||
       job.status !== "completed" ||
@@ -1385,8 +1385,8 @@ function createVideos({
         if (range) {
           const m = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
           if (!m) return res.status(416).set("Content-Range", `bytes */${total}`).end();
-          let start = m[1] ? Number(m[1]) : Math.max(0, total - Number(m[2] || 0));
-          let end = m[2] ? Number(m[2]) : total - 1;
+          const start = m[1] ? Number(m[1]) : Math.max(0, total - Number(m[2] || 0));
+          let end = m[1] && m[2] ? Number(m[2]) : total - 1;
           if (!Number.isFinite(start) || !Number.isFinite(end) || start > end || start >= total) {
             return res.status(416).set("Content-Range", `bytes */${total}`).end();
           }
@@ -1453,6 +1453,7 @@ function createVideos({
       for (const job of jobs || []) {
         if (
           storage.get(job.id) ||
+          storage.archivedVideo?.(job.id) ||
           !/^[a-f0-9-]{36}$/.test(job.id) ||
           job.mediaType !== "video" ||
           !Object.hasOwn(videoQualities, job.quality) ||

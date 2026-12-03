@@ -13,7 +13,8 @@ function createStorage(directory) {
     id TEXT PRIMARY KEY, name TEXT NOT NULL, revision INTEGER NOT NULL,
     data TEXT NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL
   ); CREATE TABLE IF NOT EXISTS project_state (id INTEGER PRIMARY KEY CHECK(id=1), active_id TEXT NOT NULL);
-  CREATE TABLE IF NOT EXISTS image_archive (key TEXT PRIMARY KEY, path TEXT NOT NULL);`);
+  CREATE TABLE IF NOT EXISTS image_archive (key TEXT PRIMARY KEY, path TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS video_archive (id TEXT PRIMARY KEY, data TEXT NOT NULL);`);
   const empty = () => ({
     jobs: [],
     videoJobs: [],
@@ -88,6 +89,10 @@ function createStorage(directory) {
     "INSERT INTO image_archive VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET path=excluded.path",
   );
   const getArchive = db.prepare("SELECT path FROM image_archive WHERE key=?");
+  const putVideoArchive = db.prepare(
+    "INSERT OR REPLACE INTO video_archive VALUES (?, ?)",
+  );
+  const getVideoArchive = db.prepare("SELECT data FROM video_archive WHERE id=?");
   return {
     get: (id) => {
       const row = get.get(id);
@@ -146,6 +151,12 @@ function createStorage(directory) {
     // Maps a ComfyUI output (type/subfolder/filename) to its archived copy on disk.
     putArchive: (key, file) => putArchive.run(key, file),
     archivePath: (key) => getArchive.get(key)?.path || null,
+    // Keep playback metadata for videos still referenced by a saved board.
+    archiveVideo: (job) => putVideoArchive.run(job.id, JSON.stringify(job)),
+    archivedVideo: (id) => {
+      const row = getVideoArchive.get(id);
+      return row ? JSON.parse(row.data) : null;
+    },
     activeProjectId: activeId,
     activateProject: activate,
     projects: () =>

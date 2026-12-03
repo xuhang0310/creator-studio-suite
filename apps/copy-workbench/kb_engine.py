@@ -1788,7 +1788,7 @@ def create_project_scaffold(
 
 def read_workspace_file(rel_path: str) -> str:
     target = (WORKSPACE_ROOT / rel_path).resolve()
-    if not str(target).startswith(str(WORKSPACE_ROOT.resolve())):
+    if not target.is_relative_to(WORKSPACE_ROOT.resolve()):
         raise PermissionError("Path outside workspace")
     if not target.exists() or not target.is_file():
         raise FileNotFoundError(rel_path)
@@ -1797,7 +1797,7 @@ def read_workspace_file(rel_path: str) -> str:
 
 def write_workspace_file(rel_path: str, content: str) -> None:
     target = (WORKSPACE_ROOT / rel_path).resolve()
-    if not str(target).startswith(str(WORKSPACE_ROOT.resolve())):
+    if not target.is_relative_to(WORKSPACE_ROOT.resolve()):
         raise PermissionError("Path outside workspace")
     if target.suffix.lower() not in (".md", ".txt", ".json", ".srt", ".html"):
         raise PermissionError("Only text/markdown/json/srt/html files can be edited here")
